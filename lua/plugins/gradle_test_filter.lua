@@ -153,6 +153,27 @@ local function run_gradle_test_at_cursor(opts)
 	})
 	local terminal_buf = vim.api.nvim_win_get_buf(win)
 	vim.bo[terminal_buf].bufhidden = "hide"
+	local last_followed_line = 1
+	vim.api.nvim_buf_attach(terminal_buf, false, {
+		on_lines = function(_, buf)
+			if not vim.api.nvim_win_is_valid(win) then
+				return true
+			end
+			if vim.api.nvim_get_mode().mode == "t" then
+				return
+			end
+			local cur_line = vim.api.nvim_win_get_cursor(win)[1]
+			if cur_line >= last_followed_line then
+				vim.schedule(function()
+					if vim.api.nvim_win_is_valid(win) and vim.api.nvim_buf_is_valid(buf) then
+						local last_line = vim.api.nvim_buf_line_count(buf)
+						vim.api.nvim_win_set_cursor(win, { last_line, 0 })
+						last_followed_line = last_line
+					end
+				end)
+			end
+		end,
+	})
 	local job = vim.fn.jobstart(command, { cwd = project_root, term = true })
 	if job <= 0 then
 		vim.api.nvim_win_close(win, true)
