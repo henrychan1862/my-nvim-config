@@ -1,4 +1,5 @@
-local function run_gradle_test_at_cursor()
+local function run_gradle_test_at_cursor(opts)
+	opts = opts or {}
 	local bufnr = vim.api.nvim_get_current_buf()
 	local row, col = unpack(vim.api.nvim_win_get_cursor(0))
 	row = row - 1
@@ -115,14 +116,28 @@ local function run_gradle_test_at_cursor()
 	end
 
 	local gradlew = project_root .. "/gradlew"
-	local command
-	if vim.fn.executable(gradlew) == 1 then
-		command = { gradlew, "test", "--tests", filter }
-	elseif vim.fn.executable("gradle") == 1 then
-		command = { "gradle", "test", "--tests", filter }
-	else
+	local gradle_bin = vim.fn.executable(gradlew) == 1 and gradlew
+		or (vim.fn.executable("gradle") == 1 and "gradle" or nil)
+	if not gradle_bin then
 		vim.notify("Gradle wrapper or gradle executable is required", vim.log.levels.ERROR)
 		return
+	end
+
+	local init_script = vim.fn.stdpath("cache") .. "/gradle_test_logging.init.gradle"
+	vim.fn.mkdir(vim.fn.fnamemodify(init_script, ":h"), "p")
+	vim.fn.writefile({
+		"allprojects {",
+		"	tasks.withType(Test).configureEach {",
+		"		testLogging {",
+		'			events("passed", "skipped", "failed")',
+		"		}",
+		"	}",
+		"}",
+	}, init_script)
+
+	local command = { gradle_bin, "--init-script", init_script, "test", "--tests", filter }
+	if opts.info then
+		table.insert(command, "--info")
 	end
 
 	local width = math.floor(vim.o.columns * 0.85)
@@ -138,6 +153,27 @@ local function run_gradle_test_at_cursor()
 	})
 	local terminal_buf = vim.api.nvim_win_get_buf(win)
 	vim.bo[terminal_buf].bufhidden = "hide"
+	local last_followed_line = 1
+	vim.api.nvim_buf_attach(terminal_buf, false, {
+		on_lines = function(_, buf)
+			if not vim.api.nvim_win_is_valid(win) then
+				return true
+			end
+			if vim.api.nvim_get_mode().mode == "t" then
+				return
+			end
+			local cur_line = vim.api.nvim_win_get_cursor(win)[1]
+			if cur_line >= last_followed_line then
+				vim.schedule(function()
+					if vim.api.nvim_win_is_valid(win) and vim.api.nvim_buf_is_valid(buf) then
+						local last_line = vim.api.nvim_buf_line_count(buf)
+						vim.api.nvim_win_set_cursor(win, { last_line, 0 })
+						last_followed_line = last_line
+					end
+				end)
+			end
+		end,
+	})
 	local job = vim.fn.jobstart(command, { cwd = project_root, term = true })
 	if job <= 0 then
 		vim.api.nvim_win_close(win, true)
@@ -147,13 +183,19 @@ local function run_gradle_test_at_cursor()
 	vim.notify("Running Gradle test filter: " .. filter)
 end
 
-vim.api.nvim_create_user_command("RunGradleTestAtCursor", run_gradle_test_at_cursor, {})
+vim.api.nvim_create_user_command("RunGradleTestAtCursor", function(cmd_opts)
+	run_gradle_test_at_cursor({ info = cmd_opts.bang })
+end, { bang = true })
 vim.api.nvim_create_autocmd("FileType", {
 	pattern = "kotlin",
 	callback = function(event)
-		vim.keymap.set("n", "<leader>t", "<cmd>RunGradleTestAtCursor<cr>", {
+		vim.keymap.set("n", "<leader>tt", "<cmd>RunGradleTestAtCursor<cr>", {
 			buffer = event.buf,
 			desc = "Run Gradle test",
+		})
+		vim.keymap.set("n", "<leader>tT", "<cmd>RunGradleTestAtCursor!<cr>", {
+			buffer = event.buf,
+			desc = "Run Gradle test (--info)",
 		})
 	end,
 })
