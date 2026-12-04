@@ -1,3 +1,5 @@
+local M = {}
+
 local function run_gradle_test_at_cursor(opts)
 	opts = opts or {}
 	local bufnr = vim.api.nvim_get_current_buf()
@@ -183,21 +185,36 @@ local function run_gradle_test_at_cursor(opts)
 	vim.notify("Running Gradle test filter: " .. filter)
 end
 
-vim.api.nvim_create_user_command("RunGradleTestAtCursor", function(cmd_opts)
-	run_gradle_test_at_cursor({ info = cmd_opts.bang })
-end, { bang = true })
-vim.api.nvim_create_autocmd("FileType", {
-	pattern = "kotlin",
-	callback = function(event)
-		vim.keymap.set("n", "<leader>tt", "<cmd>RunGradleTestAtCursor<cr>", {
-			buffer = event.buf,
-			desc = "Run Gradle test",
-		})
-		vim.keymap.set("n", "<leader>tT", "<cmd>RunGradleTestAtCursor!<cr>", {
-			buffer = event.buf,
-			desc = "Run Gradle test (--info)",
-		})
-	end,
-})
+local function set_keymaps(buf)
+	vim.keymap.set("n", "<leader>tt", "<cmd>RunGradleTestAtCursor<cr>", {
+		buffer = buf,
+		desc = "Run Gradle test",
+	})
+	vim.keymap.set("n", "<leader>tT", "<cmd>RunGradleTestAtCursor!<cr>", {
+		buffer = buf,
+		desc = "Run Gradle test (--info)",
+	})
+end
 
-return {}
+function M.setup()
+	vim.api.nvim_create_user_command("RunGradleTestAtCursor", function(cmd_opts)
+		run_gradle_test_at_cursor({ info = cmd_opts.bang })
+	end, { bang = true })
+
+	local group = vim.api.nvim_create_augroup("GradleTestFilter", { clear = true })
+	vim.api.nvim_create_autocmd("FileType", {
+		group = group,
+		pattern = "kotlin",
+		callback = function(event)
+			set_keymaps(event.buf)
+		end,
+	})
+
+	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+		if vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].filetype == "kotlin" then
+			set_keymaps(buf)
+		end
+	end
+end
+
+return M
