@@ -115,15 +115,26 @@ local function run_gradle_test_at_cursor()
 	end
 
 	local gradlew = project_root .. "/gradlew"
-	local command
-	if vim.fn.executable(gradlew) == 1 then
-		command = { gradlew, "test", "--tests", filter }
-	elseif vim.fn.executable("gradle") == 1 then
-		command = { "gradle", "test", "--tests", filter }
-	else
+	local gradle_bin = vim.fn.executable(gradlew) == 1 and gradlew
+		or (vim.fn.executable("gradle") == 1 and "gradle" or nil)
+	if not gradle_bin then
 		vim.notify("Gradle wrapper or gradle executable is required", vim.log.levels.ERROR)
 		return
 	end
+
+	local init_script = vim.fn.stdpath("cache") .. "/gradle_test_logging.init.gradle"
+	vim.fn.mkdir(vim.fn.fnamemodify(init_script, ":h"), "p")
+	vim.fn.writefile({
+		"allprojects {",
+		"	tasks.withType(Test).configureEach {",
+		"		testLogging {",
+		'			events("passed", "skipped", "failed")',
+		"		}",
+		"	}",
+		"}",
+	}, init_script)
+
+	local command = { gradle_bin, "--init-script", init_script, "test", "--tests", filter }
 
 	local width = math.floor(vim.o.columns * 0.85)
 	local height = math.floor(vim.o.lines * 0.8)
