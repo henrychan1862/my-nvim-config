@@ -1,4 +1,5 @@
-local function run_gradle_test_at_cursor()
+local function run_gradle_test_at_cursor(opts)
+	opts = opts or {}
 	local bufnr = vim.api.nvim_get_current_buf()
 	local row, col = unpack(vim.api.nvim_win_get_cursor(0))
 	row = row - 1
@@ -135,6 +136,9 @@ local function run_gradle_test_at_cursor()
 	}, init_script)
 
 	local command = { gradle_bin, "--init-script", init_script, "test", "--tests", filter }
+	if opts.info then
+		table.insert(command, "--info")
+	end
 
 	local width = math.floor(vim.o.columns * 0.85)
 	local height = math.floor(vim.o.lines * 0.8)
@@ -158,13 +162,19 @@ local function run_gradle_test_at_cursor()
 	vim.notify("Running Gradle test filter: " .. filter)
 end
 
-vim.api.nvim_create_user_command("RunGradleTestAtCursor", run_gradle_test_at_cursor, {})
+vim.api.nvim_create_user_command("RunGradleTestAtCursor", function(cmd_opts)
+	run_gradle_test_at_cursor({ info = cmd_opts.bang })
+end, { bang = true })
 vim.api.nvim_create_autocmd("FileType", {
 	pattern = "kotlin",
 	callback = function(event)
-		vim.keymap.set("n", "<leader>t", "<cmd>RunGradleTestAtCursor<cr>", {
+		vim.keymap.set("n", "<leader>tt", "<cmd>RunGradleTestAtCursor<cr>", {
 			buffer = event.buf,
 			desc = "Run Gradle test",
+		})
+		vim.keymap.set("n", "<leader>tT", "<cmd>RunGradleTestAtCursor!<cr>", {
+			buffer = event.buf,
+			desc = "Run Gradle test (--info)",
 		})
 	end,
 })
